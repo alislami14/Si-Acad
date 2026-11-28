@@ -1,31 +1,54 @@
 import { useState, useEffect, useCallback } from 'react';
 import { PushSubscription as DBSubscription } from '../types/database';
-import { getDeviceName } from '../lib/push';
+import { getDeviceName, sendSystemNotification } from '../lib/push';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { LocalStore } from '../lib/storage';
 
 export const usePushSubscription = () => {
-  const { user } = useAuth();
+  const { user, isDemo } = useAuth();
   const [isSupported, setIsSupported] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [devices, setDevices] = useState<DBSubscription[]>([]);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const supported =
-      typeof window !== 'undefined' && 'Notification' in window;
-    setIsSupported(supported);
+  const targetUid = isDemo ? 'usr-demo-faisal' : user?.id;
 
-    if (supported) {
-      setPermission(Notification.permission);
-      setIsSubscribed(Notification.permission === 'granted');
+  const registerCurrentDeviceLocallyAndRemote = useCallback(async () => {
+    if (!targetUid) return;
+    const deviceName = getDeviceName();
+    LocalStore.addDevice(deviceName, targetUid);
+
+    if (!isDemo && user && isSupabaseConfigured) {
+      try {
+        await supabase.from('push_subscriptions').upsert(
+          {
+            user_id: user.id,
+            device_name: deviceName,
+            endpoint: `local-browser-${user.id.slice(0, 8)}-${navigator.userAgent.slice(0, 24)}`,
+            p256dh: 'local-sw-p256dh',
+            auth: 'local-sw-auth',
+            last_used_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id, endpoint' }
+        );
+      } catch {
+        // Fallback already saved in LocalStore
+      }
     }
-  }, []);
+  }, [targetUid, isDemo, user]);
 
   const fetchDevices = useCallback(async () => {
-    if (!user || !isSupabaseConfigured) {
+    if (!targetUid) {
       setDevices([]);
+      return;
+    }
+
+    const localDevices = LocalStore.getDevices(targetUid);
+
+    if (isDemo || !user || !isSupabaseConfigured) {
+      setDevices(localDevices);
       return;
     }
 
@@ -36,13 +59,40 @@ export const usePushSubscription = () => {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false });
 
-      if (!error && data) {
-        setDevices(data);
+      if (!error && data && data.length > 0) {
+        // Merge remote + local unique by device_name
+        const merged = [...data];
+        for (const ld of localDevices) {
+          if (!merged.some((rd) => rd.device_name === ld.device_name)) {
+            merged.push(ld);
+          }
+        }
+        setDevices(merged);
+      } else {
+        setDevices(localDevices);
       }
-    } catch (err) {
-      console.warn('Gagal memuat perangkat dari Supabase:', err);
+    } catch {
+      setDevices(localDevices);
     }
-  }, [user]);
+  }, [targetUid, isDemo, user]);
+
+  useEffect(() => {
+    const supported = typeof window !== 'undefined' && 'Notification' in window;
+    setIsSupported(supported);
+
+    if (supported) {
+      const perm = Notification.permission;
+      setPermission(perm);
+      setIsSubscribed(perm === 'granted');
+
+      // Jika izin sudah diberikan oleh browser (HP/Komputer), pastikan perangkat ini langsung terdaftar
+      if (perm === 'granted' && targetUid) {
+        registerCurrentDeviceLocallyAndRemote().then(() => {
+          fetchDevices();
+        });
+      }
+    }
+  }, [targetUid, registerCurrentDeviceLocallyAndRemote, fetchDevices]);
 
   useEffect(() => {
     fetchDevices();
@@ -64,38 +114,31 @@ export const usePushSubscription = () => {
         setIsSubscribed(true);
         const deviceName = getDeviceName();
 
-        // Simpan device ke Supabase
-        if (user && isSupabaseConfigured) {
-          try {
-            await supabase.from('push_subscriptions').upsert({
-              user_id: user.id,
-              device_name: deviceName,
-              endpoint: `local-browser-${navigator.userAgent.slice(0, 30)}`,
-              p256dh: 'simulated-p256dh',
-              auth: 'simulated-auth',
-              last_used_at: new Date().toISOString(),
-            });
+        await registerCurrentDeviceLocallyAndRemote();
 
+        if (!isDemo && user && isSupabaseConfigured) {
+          try {
             await supabase.from('notification_logs').insert([
               {
                 user_id: user.id,
-                title: 'Notifikasi Web Diaktifkan',
+                title: 'Notifikasi Perangkat Diaktifkan',
                 body: `Perangkat "${deviceName}" berhasil didaftarkan untuk menerima pengingat akademik.`,
                 type: 'device_registered',
               },
             ]);
-          } catch (e) {
-            console.warn('Notice push register Supabase:', e);
+          } catch {
+            // ignore
           }
         }
 
-        fetchDevices();
+        await fetchDevices();
 
-        // Test in-app and browser notification
+        // Test in-app and browser notification (Mobile & Desktop safe)
         try {
-          new Notification('SI-Acad Notifikasi Aktif!', {
-            body: 'Kamu sekarang akan menerima pengingat jadwal kuliah dan deadline tugas.',
-            icon: '/favicon.svg',
+          await sendSystemNotification('SI-Acad Notifikasi Aktif!', {
+            body: `Perangkat "${deviceName}" sekarang siap menerima pengingat jadwal kuliah dan deadline tugas.`,
+            actionUrl: '/notifications',
+            playSound: true,
           });
         } catch {
           // ignore
@@ -129,7 +172,10 @@ export const usePushSubscription = () => {
   };
 
   const removeDevice = async (deviceId: string) => {
-    if (user && isSupabaseConfigured) {
+    if (targetUid) {
+      LocalStore.removeDevice(deviceId, targetUid);
+    }
+    if (!isDemo && user && isSupabaseConfigured) {
       try {
         await supabase.from('push_subscriptions').delete().eq('id', deviceId).eq('user_id', user.id);
       } catch (e) {

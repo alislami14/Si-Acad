@@ -50,7 +50,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           <Logo variant="full" size="xl" className="w-56 h-auto sm:w-64" alt="SI-Acad Logo" />
           <div className="mt-2.5 inline-flex items-center gap-1.5">
             <span className="px-2.5 py-0.5 text-[11px] font-mono font-semibold rounded-full border border-[#7C9A76]/40 bg-[#7C9A76]/15 text-[#4D6449] dark:text-[#A8C5A0]">
-              v1.0
+              v1.2
             </span>
           </div>
         </div>

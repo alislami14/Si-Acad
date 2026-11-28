@@ -2,13 +2,15 @@ import { useState, useEffect, useCallback } from 'react';
 import { NotificationPreference, NotificationLog } from '../types/database';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
+import { LocalStore } from '../lib/storage';
+import { getExtendedNotifPrefs, saveExtendedNotifPrefs } from '../lib/reminderDb';
 
 const DEFAULT_PREFS: NotificationPreference = {
   id: 'pref-default',
   user_id: '',
   class_reminder_enabled: true,
   class_first_reminder_minutes: 120,
-  class_second_reminder_minutes: 5,
+  class_second_reminder_minutes: 15,
   task_reminder_enabled: true,
   task_first_reminder_minutes: 1440,
   task_second_reminder_minutes: 120,
@@ -23,14 +25,22 @@ const DEFAULT_PREFS: NotificationPreference = {
 };
 
 export const useNotifications = () => {
-  const { user } = useAuth();
+  const { user, isDemo } = useAuth();
   const [preferences, setPreferences] = useState<NotificationPreference | null>(null);
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchPreferences = useCallback(async () => {
+    const ext = getExtendedNotifPrefs(isDemo ? 'usr-demo-faisal' : user?.id);
+
+    if (isDemo) {
+      const p = LocalStore.getPreferences('usr-demo-faisal');
+      setPreferences({ ...p, ...ext });
+      return;
+    }
+
     if (!user || !isSupabaseConfigured) {
-      setPreferences(DEFAULT_PREFS);
+      setPreferences({ ...DEFAULT_PREFS, ...ext });
       return;
     }
 
@@ -42,20 +52,27 @@ export const useNotifications = () => {
         .maybeSingle();
 
       if (!error && data) {
-        setPreferences(data);
+        setPreferences({ ...data, ...ext });
       } else {
-        // Buat record baru jika belum ada
         const newPref = { ...DEFAULT_PREFS, user_id: user.id };
         await supabase.from('notification_preferences').upsert(newPref);
-        setPreferences(newPref);
+        setPreferences({ ...newPref, ...ext });
       }
     } catch (err) {
       console.warn('Gagal memuat preferensi notifikasi dari Supabase:', err);
-      setPreferences(DEFAULT_PREFS);
+      setPreferences({ ...DEFAULT_PREFS, ...ext });
     }
-  }, [user]);
+  }, [user, isDemo]);
 
   const fetchLogs = useCallback(async () => {
+    if (isDemo) {
+      setLoading(true);
+      const l = LocalStore.getNotifications('usr-demo-faisal');
+      setLogs(l);
+      setLoading(false);
+      return;
+    }
+
     if (!user || !isSupabaseConfigured) {
       setLogs([]);
       setLoading(false);
@@ -81,7 +98,7 @@ export const useNotifications = () => {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, isDemo]);
 
   useEffect(() => {
     fetchPreferences();
@@ -89,13 +106,47 @@ export const useNotifications = () => {
   }, [fetchPreferences, fetchLogs]);
 
   const updatePreferences = async (updates: Partial<NotificationPreference>) => {
+    const { task_daily_countdown, task_one_hour_before, ...dbUpdates } = updates;
+    const targetUid = isDemo ? 'usr-demo-faisal' : user?.id;
+
+    if (
+      task_daily_countdown !== undefined ||
+      task_one_hour_before !== undefined ||
+      updates.task_first_reminder_minutes !== undefined
+    ) {
+      saveExtendedNotifPrefs(
+        {
+          ...(task_daily_countdown !== undefined ? { task_daily_countdown } : {}),
+          ...(task_one_hour_before !== undefined ? { task_one_hour_before } : {}),
+          ...(updates.task_first_reminder_minutes !== undefined
+            ? { task_first_reminder_minutes: updates.task_first_reminder_minutes }
+            : {}),
+        },
+        targetUid
+      );
+    }
+
+    const ext = getExtendedNotifPrefs(targetUid);
+
+    if (isDemo) {
+      const updated = LocalStore.updatePreferences(dbUpdates, 'usr-demo-faisal');
+      const merged = { ...updated, ...ext };
+      setPreferences(merged);
+      return { data: merged, error: null };
+    }
+
     if (!user || !isSupabaseConfigured) return { data: null, error: null };
+
+    if (Object.keys(dbUpdates).length === 0) {
+      setPreferences((prev) => (prev ? { ...prev, ...ext } : prev));
+      return { data: preferences ? { ...preferences, ...ext } : null, error: null };
+    }
 
     try {
       const { data, error } = await supabase
         .from('notification_preferences')
         .update({
-          ...updates,
+          ...dbUpdates,
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', user.id)
@@ -103,8 +154,9 @@ export const useNotifications = () => {
         .single();
 
       if (!error && data) {
-        setPreferences(data);
-        return { data, error: null };
+        const merged = { ...data, ...ext };
+        setPreferences(merged);
+        return { data: merged, error: null };
       }
       return { data: null, error };
     } catch (err) {
@@ -114,6 +166,12 @@ export const useNotifications = () => {
   };
 
   const markAsRead = async (logId: string) => {
+    if (isDemo) {
+      LocalStore.markNotificationRead(logId, 'usr-demo-faisal');
+      fetchLogs();
+      return;
+    }
+
     if (!user || !isSupabaseConfigured) return;
     try {
       await supabase
@@ -128,6 +186,12 @@ export const useNotifications = () => {
   };
 
   const markAllAsRead = async () => {
+    if (isDemo) {
+      LocalStore.markAllNotificationsRead('usr-demo-faisal');
+      fetchLogs();
+      return;
+    }
+
     if (!user || !isSupabaseConfigured) return;
     try {
       await supabase
@@ -142,6 +206,12 @@ export const useNotifications = () => {
   };
 
   const deleteLog = async (logId: string) => {
+    if (isDemo) {
+      LocalStore.deleteNotification(logId, 'usr-demo-faisal');
+      fetchLogs();
+      return;
+    }
+
     if (!user || !isSupabaseConfigured) return;
     try {
       await supabase
@@ -156,6 +226,12 @@ export const useNotifications = () => {
   };
 
   const clearAllLogs = async () => {
+    if (isDemo) {
+      LocalStore.clearAllNotifications('usr-demo-faisal');
+      fetchLogs();
+      return;
+    }
+
     if (!user || !isSupabaseConfigured) return;
     try {
       await supabase

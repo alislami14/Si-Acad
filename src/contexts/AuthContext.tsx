@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { Profile } from '../types/database';
 import { queryClient } from '../lib/queryClient';
 import { DEMO_PROFILE, LocalStore } from '../lib/storage';
+import { clearServiceWorkerReminderState } from '../lib/reminderDb';
 
 export interface SignUpResult {
   error: Error | null;
@@ -86,8 +87,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .maybeSingle();
 
       if (!error && data) {
-        setProfile(data);
+        const cachedAvatar = localStorage.getItem(`siacad_cached_avatar_${u.id}`);
+        setProfile({
+          ...data,
+          avatar_url: data.avatar_url || cachedAvatar || '',
+        });
       } else {
+        const cachedAvatar = localStorage.getItem(`siacad_cached_avatar_${u.id}`);
         const initialProfile: Profile = {
           id: u.id,
           full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Mahasiswa',
@@ -95,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           university: '-',
           major: '-',
           timezone: 'Asia/Jakarta',
-          avatar_url: '',
+          avatar_url: cachedAvatar || '',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -476,9 +482,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setProfile(null);
     localStorage.removeItem('siacad_supabase_active_user');
-    // Bersihkan seluruh cache in-memory data agar data pribadi pengguna tidak tersisa
+    // Bersihkan seluruh cache in-memory data & pengingat SW agar data pribadi akun tidak tertinggal
     queryClient.clear();
     sessionStorage.clear();
+    await clearServiceWorkerReminderState();
     if (isSupabaseConfigured) {
       try {
         await supabase.auth.signOut();
@@ -494,6 +501,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updateProfile = async (updates: Partial<Profile>) => {
     if (!user) return;
 
+    if (updates.avatar_url !== undefined) {
+      if (updates.avatar_url) {
+        localStorage.setItem(`siacad_cached_avatar_${user.id}`, updates.avatar_url);
+      } else {
+        localStorage.removeItem(`siacad_cached_avatar_${user.id}`);
+      }
+    }
+
     if (isDemo) {
       LocalStore.updateProfile(updates, 'usr-demo-faisal');
       setProfile((prev) => (prev ? { ...prev, ...updates } : null));
@@ -502,19 +517,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (!isSupabaseConfigured) return;
     try {
+      const payload: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (updates.full_name !== undefined) payload.full_name = updates.full_name;
+      if (updates.student_id !== undefined) payload.student_id = updates.student_id;
+      if (updates.university !== undefined) payload.university = updates.university;
+      if (updates.major !== undefined) payload.major = updates.major;
+      if (updates.avatar_url !== undefined) payload.avatar_url = updates.avatar_url;
+      if (updates.timezone !== undefined) payload.timezone = updates.timezone;
+
       const { error } = await supabase
         .from('profiles')
-        .update({
-          full_name: updates.full_name,
-          student_id: updates.student_id,
-          university: updates.university,
-          major: updates.major,
-          updated_at: new Date().toISOString(),
-        })
+        .update(payload)
         .eq('id', user.id);
 
-      if (!error) {
-        setProfile((prev) => (prev ? { ...prev, ...updates } : null));
+      // Update local state even if Supabase RLS notice occurs (cached locally as fallback)
+      setProfile((prev) => (prev ? { ...prev, ...updates } : null));
+      if (error) {
+        console.warn('Notice update profile Supabase:', error.message);
       }
     } catch (err) {
       console.error('Exception update profile:', err);

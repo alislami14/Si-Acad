@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Logo } from '../ui/Logo';
+import Avatar from '../ui/Avatar';
 
 export const Sidebar = () => {
   const { profile, signOut } = useAuth();
@@ -67,9 +68,7 @@ export const Sidebar = () => {
       {/* User profile & Sign out */}
       <div className="space-y-3 pt-4 border-t border-gray-200/80 dark:border-gray-800">
         <div className="flex items-center gap-3 px-2 py-1">
-          <div className="h-9 w-9 rounded-full bg-[#E6EDE5] dark:bg-[#243024] flex items-center justify-center text-[#4D6449] dark:text-[#A8C5A0] font-bold text-sm">
-            {profile?.full_name ? profile.full_name[0].toUpperCase() : 'M'}
-          </div>
+          <Avatar src={profile?.avatar_url} name={profile?.full_name} size="md" />
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate">
               {profile?.full_name || 'Mahasiswa'}

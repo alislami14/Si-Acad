@@ -2,13 +2,17 @@ import { Sun, Moon, Flower2, CalendarDays, Plus } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSemester } from '../../contexts/SemesterContext';
 import { NotificationBell } from './NotificationBell';
+import { Link } from 'react-router-dom';
 import { Logo } from '../ui/Logo';
+import Avatar from '../ui/Avatar';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface HeaderProps {
   onOpenCreateSemester?: () => void;
 }
 
 export const Header = ({ onOpenCreateSemester }: HeaderProps) => {
+  const { profile } = useAuth();
   const { theme, toggleTheme, getNextTheme } = useTheme();
   const { semesters, activeSemester, setActiveSemester } = useSemester();
 
@@ -104,6 +108,15 @@ export const Header = ({ onOpenCreateSemester }: HeaderProps) => {
 
         {/* Notifications */}
         <NotificationBell />
+
+        {/* Profile Avatar Shortcut */}
+        <Link
+          to="/settings"
+          title="Pengaturan Profil & Foto"
+          className="rounded-full hover:ring-2 hover:ring-[#7C9A76]/50 transition-all"
+        >
+          <Avatar src={profile?.avatar_url} name={profile?.full_name} size="sm" />
+        </Link>
       </div>
     </header>
   );

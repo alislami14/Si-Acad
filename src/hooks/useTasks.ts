@@ -3,6 +3,12 @@ import { Task, Course } from '../types/database';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { LocalStore } from '../lib/storage';
+import {
+  enrichTaskWithReminderConfig,
+  saveTaskReminderConfig,
+  deleteTaskReminderConfig,
+} from '../lib/reminderDb';
+import { checkAndTriggerReminders } from '../lib/reminderEngine';
 
 export interface TaskFiltersState {
   courseId: string;
@@ -54,10 +60,12 @@ export const useTasks = () => {
       const demoTasks = LocalStore.getTasks('usr-demo-faisal');
       const demoCourses = LocalStore.getCourses('usr-demo-faisal');
       const courseMap = new Map(demoCourses.map((c) => [c.id, c]));
-      const enriched = demoTasks.map((t) => ({
-        ...t,
-        course: t.course_id ? courseMap.get(t.course_id) : undefined,
-      }));
+      const enriched = demoTasks.map((t) =>
+        enrichTaskWithReminderConfig({
+          ...t,
+          course: t.course_id ? courseMap.get(t.course_id) : undefined,
+        })
+      );
       setTasks(enriched);
       setLoading(false);
       return;
@@ -78,7 +86,7 @@ export const useTasks = () => {
         .order('deadline', { ascending: true });
 
       if (!error && data) {
-        setTasks(data);
+        setTasks(data.map(enrichTaskWithReminderConfig));
       } else if (error) {
         console.error('Error fetching tasks from Supabase:', error);
       }
@@ -114,10 +122,30 @@ export const useTasks = () => {
 
   // Tambah tugas baru
   const createTask = async (taskData: Omit<Task, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => {
+    const {
+      reminder_days_before,
+      reminder_daily_countdown,
+      reminder_one_hour_before,
+      ...dbPayload
+    } = taskData;
+
+    const hasCustomReminder =
+      reminder_days_before !== undefined ||
+      reminder_daily_countdown !== undefined ||
+      reminder_one_hour_before !== undefined;
+
     if (isDemo) {
-      const created = LocalStore.saveTask(taskData, 'usr-demo-faisal');
+      const created = LocalStore.saveTask(dbPayload, 'usr-demo-faisal');
+      if (hasCustomReminder) {
+        saveTaskReminderConfig(created.id, {
+          reminder_days_before: reminder_days_before ?? null,
+          reminder_daily_countdown: reminder_daily_countdown ?? true,
+          reminder_one_hour_before: reminder_one_hour_before ?? true,
+        });
+      }
       await fetchTasks();
-      return { data: created, error: null };
+      checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
+      return { data: enrichTaskWithReminderConfig(created), error: null };
     }
 
     if (!user || !isSupabaseConfigured) {
@@ -129,7 +157,7 @@ export const useTasks = () => {
         .from('tasks')
         .insert([
           {
-            ...taskData,
+            ...dbPayload,
             user_id: user.id,
           },
         ])
@@ -137,8 +165,16 @@ export const useTasks = () => {
         .single();
 
       if (!error && data) {
+        if (hasCustomReminder) {
+          saveTaskReminderConfig(data.id, {
+            reminder_days_before: reminder_days_before ?? null,
+            reminder_daily_countdown: reminder_daily_countdown ?? true,
+            reminder_one_hour_before: reminder_one_hour_before ?? true,
+          });
+        }
         await fetchTasks();
-        return { data, error: null };
+        checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
+        return { data: enrichTaskWithReminderConfig(data), error: null };
       }
       return { data: null, error };
     } catch (err) {
@@ -149,10 +185,31 @@ export const useTasks = () => {
 
   // Update tugas
   const updateTask = async (id: string, updates: Partial<Task>) => {
+    const {
+      reminder_days_before,
+      reminder_daily_countdown,
+      reminder_one_hour_before,
+      ...dbUpdates
+    } = updates;
+
+    const hasCustomReminder =
+      reminder_days_before !== undefined ||
+      reminder_daily_countdown !== undefined ||
+      reminder_one_hour_before !== undefined;
+
+    if (hasCustomReminder) {
+      saveTaskReminderConfig(id, {
+        reminder_days_before: reminder_days_before ?? null,
+        reminder_daily_countdown: reminder_daily_countdown ?? true,
+        reminder_one_hour_before: reminder_one_hour_before ?? true,
+      });
+    }
+
     if (isDemo) {
-      const updated = LocalStore.saveTask({ ...updates, id }, 'usr-demo-faisal');
+      const updated = LocalStore.saveTask({ ...dbUpdates, id }, 'usr-demo-faisal');
       await fetchTasks();
-      return { data: updated, error: null };
+      checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
+      return { data: enrichTaskWithReminderConfig(updated), error: null };
     }
 
     if (!user || !isSupabaseConfigured) {
@@ -162,7 +219,7 @@ export const useTasks = () => {
     try {
       const { data, error } = await supabase
         .from('tasks')
-        .update(updates)
+        .update(dbUpdates)
         .eq('id', id)
         .eq('user_id', user.id)
         .select('*, course:courses(*)')
@@ -170,7 +227,8 @@ export const useTasks = () => {
 
       if (!error && data) {
         await fetchTasks();
-        return { data, error: null };
+        checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
+        return { data: enrichTaskWithReminderConfig(data), error: null };
       }
       return { data: null, error };
     } catch (err) {
@@ -181,6 +239,7 @@ export const useTasks = () => {
 
   // Hapus tugas
   const deleteTask = async (id: string) => {
+    deleteTaskReminderConfig(id);
     if (isDemo) {
       LocalStore.deleteTask(id, 'usr-demo-faisal');
       await fetchTasks();

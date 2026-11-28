@@ -8,9 +8,12 @@ import Input from '../ui/Input';
 import DatePicker from '../ui/DatePicker';
 import Button from '../ui/Button';
 import { useSemester } from '../../contexts/SemesterContext';
+import { useReminderScheduler } from '../../hooks/useReminderScheduler';
+import MobileReminderPrompt from '../notifications/MobileReminderPrompt';
 
 export const AppLayout = () => {
   const { createSemester } = useSemester();
+  useReminderScheduler();
   const [isSemesterModalOpen, setIsSemesterModalOpen] = useState(false);
   const [semesterName, setSemesterName] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -42,6 +45,7 @@ export const AppLayout = () => {
       <div className="flex-1 flex flex-col min-w-0 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
         <Header onOpenCreateSemester={() => setIsSemesterModalOpen(true)} />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto animate-in fade-in duration-300">
+          <MobileReminderPrompt />
           <Outlet />
         </main>
       </div>

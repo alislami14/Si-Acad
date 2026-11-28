@@ -446,9 +446,11 @@ export const DEMO_PREFERENCES: NotificationPreference = {
   class_first_reminder_minutes: 120,
   class_second_reminder_minutes: 5,
   task_reminder_enabled: true,
-  task_first_reminder_minutes: 1440,
-  task_second_reminder_minutes: 120,
+  task_first_reminder_minutes: 4320,
+  task_second_reminder_minutes: 60,
   task_deadline_reminder: true,
+  task_daily_countdown: true,
+  task_one_hour_before: true,
   group_reminder_enabled: true,
   group_day_before: true,
   group_day_of: true,
@@ -1378,8 +1380,30 @@ export const LocalStore = {
     return newLog;
   },
 
-  markNotificationRead: (_id: string, _userId?: string) => {},
-  markAllNotificationsRead: (_userId?: string) => {},
+  markNotificationRead: (id: string, userId?: string) => {
+    const isDemo = isStrictDemoUser(userId);
+    const user = LocalStore.getUser();
+    const uid = isDemo ? DEMO_USER_ID : (userId || user?.id || `usr-${Date.now()}`);
+    const key = isDemo ? 'siacad_demo_notifications' : `siacad_user_${uid}_notifications`;
+    const list = getItem<NotificationLog[]>(key, isDemo ? DEMO_NOTIFICATIONS : []);
+    const item = list.find((n) => n.id === id);
+    if (item) {
+      item.read_at = new Date().toISOString();
+      setItem(key, list);
+    }
+  },
+  markAllNotificationsRead: (userId?: string) => {
+    const isDemo = isStrictDemoUser(userId);
+    const user = LocalStore.getUser();
+    const uid = isDemo ? DEMO_USER_ID : (userId || user?.id || `usr-${Date.now()}`);
+    const key = isDemo ? 'siacad_demo_notifications' : `siacad_user_${uid}_notifications`;
+    const list = getItem<NotificationLog[]>(key, isDemo ? DEMO_NOTIFICATIONS : []);
+    const now = new Date().toISOString();
+    list.forEach((n) => {
+      if (!n.read_at) n.read_at = now;
+    });
+    setItem(key, list);
+  },
   deleteNotification: (id: string, userId?: string) => {
     const isDemo = isStrictDemoUser(userId);
     const user = LocalStore.getUser();
@@ -1397,28 +1421,39 @@ export const LocalStore = {
   },
 
   // --- DEVICES (WEB PUSH) ---
-  getDevices: (): PushSubscription[] => {
-    return getItem('siacad_push_devices', []);
+  getDevices: (userId?: string): PushSubscription[] => {
+    const uid = userId || LocalStore.getUser()?.id || DEMO_USER_ID;
+    return getItem(`siacad_push_devices_${uid}`, []);
   },
-  addDevice: (deviceName: string): PushSubscription => {
-    const list = getItem<PushSubscription[]>('siacad_push_devices', []);
+  addDevice: (deviceName: string, userId?: string): PushSubscription => {
+    const uid = userId || LocalStore.getUser()?.id || DEMO_USER_ID;
+    const key = `siacad_push_devices_${uid}`;
+    const list = getItem<PushSubscription[]>(key, []);
+    const existing = list.find((d) => d.device_name === deviceName);
+    if (existing) {
+      existing.last_used_at = new Date().toISOString();
+      setItem(key, list);
+      return existing;
+    }
     const newDevice: PushSubscription = {
       id: `dev-${Date.now()}`,
-      user_id: LocalStore.getUser()?.id || DEMO_USER_ID,
-      endpoint: `https://fcm.googleapis.com/fcm/send/${Date.now()}`,
-      p256dh: 'mock-p256dh-key',
-      auth: 'mock-auth-key',
+      user_id: uid,
+      endpoint: `local-browser-${deviceName.toLowerCase().replace(/\s+/g, '-')}`,
+      p256dh: 'local-sw-key',
+      auth: 'local-sw-auth',
       device_name: deviceName,
       created_at: new Date().toISOString(),
       last_used_at: new Date().toISOString(),
     };
-    list.push(newDevice);
-    setItem('siacad_push_devices', list);
+    list.unshift(newDevice);
+    setItem(key, list);
     return newDevice;
   },
-  removeDevice: (deviceId: string): void => {
-    const list = getItem<PushSubscription[]>('siacad_push_devices', []).filter((d) => d.id !== deviceId);
-    setItem('siacad_push_devices', list);
+  removeDevice: (deviceId: string, userId?: string): void => {
+    const uid = userId || LocalStore.getUser()?.id || DEMO_USER_ID;
+    const key = `siacad_push_devices_${uid}`;
+    const list = getItem<PushSubscription[]>(key, []).filter((d) => d.id !== deviceId);
+    setItem(key, list);
   },
 
   // --- WEB PUSH SUBSCRIPTIONS ---

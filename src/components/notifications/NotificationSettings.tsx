@@ -19,6 +19,8 @@ import Toggle from '../ui/Toggle';
 import Select from '../ui/Select';
 import Modal from '../ui/Modal';
 import { usePushSubscription } from '../../hooks/usePushSubscription';
+import { useAuth } from '../../contexts/AuthContext';
+import { triggerTestNotification } from '../../lib/reminderEngine';
 
 interface NotificationSettingsProps {
   preferences: NotificationPreference | null;
@@ -29,6 +31,7 @@ export const NotificationSettings = ({
   preferences,
   onUpdatePreferences,
 }: NotificationSettingsProps) => {
+  const { user, isDemo } = useAuth();
   const {
     isSupported,
     permission,
@@ -41,6 +44,7 @@ export const NotificationSettings = ({
   } = usePushSubscription();
 
   const [saving, setSaving] = useState(false);
+  const [testLoading, setTestLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
 
@@ -56,13 +60,39 @@ export const NotificationSettings = ({
   };
 
   const handleSubscribeClick = async () => {
-    const res = await requestPermissionAndSubscribe();
-    if (res.success) {
-      setSuccessMessage('Notifikasi browser berhasil diaktifkan!');
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } else if (res.error) {
-      // Jika izin ditolak, buka panduan
-      setIsHelpModalOpen(true);
+    setSaving(true);
+    try {
+      const res = await requestPermissionAndSubscribe();
+      if (res.success) {
+        setSuccessMessage('Notifikasi HP berhasil diaktifkan dan perangkat terdaftar!');
+        setTimeout(() => setSuccessMessage(null), 4000);
+      } else {
+        setIsHelpModalOpen(true);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestNotification = async () => {
+    setTestLoading(true);
+    try {
+      if (devices.length === 0) {
+        await requestPermissionAndSubscribe();
+      }
+      const res = await triggerTestNotification({
+        userId: user?.id,
+        isDemo,
+      });
+      if (res.success) {
+        setSuccessMessage('Notifikasi tes berhasil dikirim! Periksa bilah status HP atau layar Anda.');
+        setTimeout(() => setSuccessMessage(null), 4000);
+      } else {
+        setSuccessMessage(res.message);
+        setTimeout(() => setSuccessMessage(null), 4000);
+      }
+    } finally {
+      setTestLoading(false);
     }
   };
 
@@ -84,10 +114,10 @@ export const NotificationSettings = ({
             </div>
             <div>
               <h3 className="text-base font-heading font-bold text-gray-900 dark:text-gray-100">
-                Web Push & Notifikasi HP
+                Web Push & Notifikasi Perangkat (HP & Komputer)
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 max-w-md leading-relaxed">
-                Terima pengingat jadwal kuliah dan tugas tepat waktu di HP Anda bahkan saat aplikasi sedang ditutup (PWA Background Push).
+                Terima pengingat jadwal kuliah dan tugas tepat waktu di HP maupun Komputer/Laptop Anda bahkan saat aplikasi diminimalkan.
               </p>
             </div>
           </div>
@@ -116,10 +146,20 @@ export const NotificationSettings = ({
                 </Button>
               </div>
             ) : isSubscribed ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xl border border-emerald-200">
                   <CheckCircle2 className="w-4 h-4" /> Aktif di Perangkat Ini
                 </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleTestNotification}
+                  loading={testLoading}
+                  icon={<Volume2 className="w-4 h-4 text-[#7C9A76]" />}
+                  className="text-xs"
+                >
+                  Tes Notifikasi
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -130,13 +170,25 @@ export const NotificationSettings = ({
                 </Button>
               </div>
             ) : (
-              <Button
-                onClick={handleSubscribeClick}
-                loading={pushLoading}
-                icon={<Bell className="w-4 h-4" />}
-              >
-                Aktifkan Notifikasi HP
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={handleSubscribeClick}
+                  loading={pushLoading || saving}
+                  icon={<Bell className="w-4 h-4" />}
+                >
+                  Aktifkan Notifikasi
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleTestNotification}
+                  loading={testLoading}
+                  icon={<Volume2 className="w-4 h-4 text-[#7C9A76]" />}
+                  className="text-xs"
+                >
+                  Uji Coba
+                </Button>
+              </div>
             )}
           </div>
         </div>
@@ -244,25 +296,43 @@ export const NotificationSettings = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
           <Select
-            label="Peringatan Awal Deadline"
-            value={String(preferences?.task_first_reminder_minutes ?? 1440)}
+            label="Mulai Peringatan Sebelum Deadline"
+            value={String(preferences?.task_first_reminder_minutes ?? 4320)}
             onChange={(e) => handleToggle('task_first_reminder_minutes', parseInt(e.target.value))}
             options={[
-              { value: '1440', label: 'H-1 (24 jam sebelum deadline)' },
-              { value: '2880', label: 'H-2 (48 jam sebelum deadline)' },
+              { value: '1440', label: 'H-1 (1 hari sebelum deadline)' },
+              { value: '2880', label: 'H-2 (2 hari sebelum deadline)' },
               { value: '4320', label: 'H-3 (3 hari sebelum deadline)' },
+              { value: '7200', label: 'H-5 (5 hari sebelum deadline)' },
+              { value: '10080', label: 'H-7 (7 hari sebelum deadline)' },
             ]}
           />
 
           <Select
-            label="Peringatan Darurat Deadline"
-            value={String(preferences?.task_second_reminder_minutes ?? 120)}
+            label="Peringatan Darurat Hari-H"
+            value={String(preferences?.task_second_reminder_minutes ?? 60)}
             onChange={(e) => handleToggle('task_second_reminder_minutes', parseInt(e.target.value))}
             options={[
-              { value: '60', label: '1 jam sebelum deadline' },
+              { value: '60', label: '1 jam sebelum deadline (Rekomendasi)' },
               { value: '120', label: '2 jam sebelum deadline' },
               { value: '180', label: '3 jam sebelum deadline' },
             ]}
+          />
+        </div>
+
+        <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-gray-800">
+          <Toggle
+            label="Peringatan Harian Hitung Mundur"
+            description="Jika diset 3 hari sebelum deadline, notifikasi akan muncul setiap hari (H-3, H-2, H-1) tepat pada jam pengumpulan tugas"
+            enabled={preferences?.task_daily_countdown ?? true}
+            onChange={(val) => handleToggle('task_daily_countdown', val)}
+          />
+
+          <Toggle
+            label="Peringatan Terakhir 1 Jam Sebelum Tenggat"
+            description="Kirim notifikasi prioritas tinggi di Hari-H tepat 1 jam sebelum batas waktu pengumpulan"
+            enabled={preferences?.task_one_hour_before ?? true}
+            onChange={(val) => handleToggle('task_one_hour_before', val)}
           />
         </div>
       </Card>

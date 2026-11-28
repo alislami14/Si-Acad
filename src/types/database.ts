@@ -67,6 +67,10 @@ export interface Task {
   notes: string;
   created_at: string;
   updated_at: string;
+  // Per-task reminder settings (stored locally & synced to Service Worker)
+  reminder_days_before?: number | null;
+  reminder_daily_countdown?: boolean;
+  reminder_one_hour_before?: boolean;
   // Joined
   course?: Course;
 }
@@ -128,6 +132,8 @@ export interface NotificationPreference {
   task_first_reminder_minutes: number;
   task_second_reminder_minutes: number;
   task_deadline_reminder: boolean;
+  task_daily_countdown?: boolean;
+  task_one_hour_before?: boolean;
   group_reminder_enabled: boolean;
   group_day_before: boolean;
   group_day_of: boolean;
