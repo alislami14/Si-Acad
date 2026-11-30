@@ -1,6 +1,7 @@
 import { Sun, Moon, Flower2, CalendarDays, Plus } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSemester } from '../../contexts/SemesterContext';
+import { HelpGuideButton } from './HelpGuideButton';
 import { NotificationBell } from './NotificationBell';
 import { Link } from 'react-router-dom';
 import { Logo } from '../ui/Logo';
@@ -25,6 +26,14 @@ export const Header = ({ onOpenCreateSemester }: HeaderProps) => {
         return <Moon className="w-5 h-5 text-sky-400 dark:text-sky-300 transition-transform duration-300 hover:rotate-12" />;
       case 'flamingo':
         return <Flower2 className="w-5 h-5 text-rose-500 transition-transform duration-300 hover:rotate-45 hover:scale-110" />;
+      case 'ferrari':
+        return (
+          <img
+            src="/themes/ferrari-icon.png"
+            alt="Ferrari Rosso"
+            className="w-5 h-5 object-contain transition-transform duration-300 hover:scale-110"
+          />
+        );
       case 'light':
       default:
         return <Sun className="w-5 h-5 text-amber-500 transition-transform duration-300 hover:rotate-45" />;
@@ -32,9 +41,15 @@ export const Header = ({ onOpenCreateSemester }: HeaderProps) => {
   };
 
   const getThemeLabel = () => {
-    const nextName = nextTheme === 'dark' ? 'Sage Dark' : nextTheme === 'flamingo' ? 'Pink Flamingo' : 'Sage Light';
-    const currentName = theme === 'dark' ? 'Sage Dark' : theme === 'flamingo' ? 'Pink Flamingo' : 'Sage Light';
-    return `Mode aktif: ${currentName}. Klik untuk beralih ke ${nextName}`;
+    const labelOf = (t: string) =>
+      t === 'dark'
+        ? 'Sage Dark'
+        : t === 'flamingo'
+          ? 'Pink Flamingo'
+          : t === 'ferrari'
+            ? 'Ferrari Rosso'
+            : 'Sage Light';
+    return `Mode aktif: ${labelOf(theme)}. Klik untuk beralih ke ${labelOf(nextTheme)}`;
   };
 
   return (
@@ -105,6 +120,9 @@ export const Header = ({ onOpenCreateSemester }: HeaderProps) => {
         >
           {renderThemeIcon()}
         </button>
+
+        {/* Panduan Penggunaan Aplikasi (?) - Dropdown Popover di Kanan Atas */}
+        <HelpGuideButton />
 
         {/* Notifications */}
         <NotificationBell />

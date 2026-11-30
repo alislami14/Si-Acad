@@ -4,6 +4,7 @@ import { queryClient } from './lib/queryClient';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { SemesterProvider } from './contexts/SemesterContext';
+import { PageGuideProvider } from './contexts/PageGuideContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppLayout from './components/layout/AppLayout';
 import SplashScreen from './components/ui/SplashScreen';
@@ -30,7 +31,8 @@ export function App() {
           <SplashScreen duration={2000} />
           <AuthProvider>
             <SemesterProvider>
-              <BrowserRouter>
+              <PageGuideProvider>
+                <BrowserRouter>
                 <Routes>
                   {/* Public Auth Routes */}
                   <Route path="/login" element={<LoginPage />} />
@@ -54,6 +56,7 @@ export function App() {
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </BrowserRouter>
+              </PageGuideProvider>
             </SemesterProvider>
           </AuthProvider>
         </ThemeProvider>

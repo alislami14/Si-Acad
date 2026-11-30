@@ -2,6 +2,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant flamingo (&:where(.flamingo, .flamingo *));
+@custom-variant ferrari (&:where(.ferrari, .ferrari *));
 
 @theme {
   --font-serif: 'Cormorant Garamond', 'Lora', serif;
@@ -242,6 +243,105 @@ html.flamingo div[class*="from-[#7C9A76]"] a.bg-white\/20:hover {
 html.flamingo .hero-banner div.bg-white\/20,
 html.flamingo div[class*="from-[#7C9A76]"] div.bg-white\/20 {
   background-color: rgba(255, 255, 255, 0.25) !important;
+}
+
+/* ==========================================================================
+   FERRARI ROSSO THEME
+   Latar LaFerrari lembut (blur halus) + aksen merah balap Rosso Corsa
+   ========================================================================== */
+html.ferrari {
+  color-scheme: dark;
+}
+
+html.ferrari body,
+:root.ferrari body {
+  background-color: #120708 !important;
+  color: #F5ECEC !important;
+  position: relative;
+}
+
+html.ferrari body::before {
+  content: "";
+  position: fixed;
+  inset: -24px;
+  z-index: -1;
+  background-image:
+    linear-gradient(180deg, rgba(16, 5, 7, 0.62) 0%, rgba(28, 7, 10, 0.54) 50%, rgba(14, 4, 6, 0.72) 100%),
+    url('/themes/ferrari-bg.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(7px) saturate(1.12);
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+/* Main shell transparan agar latar LaFerrari terlihat halus */
+html.ferrari .dark\:bg-\[\#141814\] {
+  background-color: rgba(16, 6, 8, 0.35) !important;
+}
+
+html.ferrari header,
+html.ferrari aside,
+html.ferrari nav {
+  background-color: rgba(20, 8, 10, 0.84) !important;
+  border-color: rgba(220, 0, 0, 0.25) !important;
+  backdrop-filter: blur(14px);
+}
+
+/* Kartu & permukaan kaca gelap-merah agar teks tetap nyaman dibaca */
+html.ferrari .dark\:bg-\[\#1A221A\],
+html.ferrari .dark\:bg-\[\#182018\],
+html.ferrari .dark\:bg-\[\#1E251E\],
+html.ferrari .dark\:bg-\[\#161D16\]\/70,
+html.ferrari .dark\:bg-\[\#151C15\],
+html.ferrari .dark\:bg-\[\#151A15\] {
+  background-color: rgba(26, 11, 14, 0.84) !important;
+  border-color: rgba(220, 0, 0, 0.24) !important;
+  backdrop-filter: blur(10px);
+}
+
+/* Aksen Merah Ferrari (Rosso Corsa) */
+html.ferrari .text-\[\#7C9A76\],
+html.ferrari .dark\:text-\[\#A8C5A0\],
+html.ferrari .dark\:text-\[\#A8CEA0\],
+html.ferrari .dark\:text-\[\#93AC91\],
+html.ferrari .dark\:text-\[\#B2C5B0\] {
+  color: #FF4D4D !important;
+}
+
+html.ferrari .bg-\[\#7C9A76\] {
+  background-color: #DC0000 !important;
+  color: #FFFFFF !important;
+}
+
+html.ferrari .hover\:bg-\[\#7C9A76\]:hover,
+html.ferrari .hover\:bg-\[\#627F5C\]:hover {
+  background-color: #B80000 !important;
+}
+
+html.ferrari .border-\[\#7C9A76\] {
+  border-color: #DC0000 !important;
+}
+
+html.ferrari .dark\:bg-\[\#253625\],
+html.ferrari .dark\:bg-\[\#1E281E\]\/60,
+html.ferrari .dark\:bg-\[\#1E271D\]:hover {
+  background-color: rgba(220, 0, 0, 0.16) !important;
+}
+
+html.ferrari .ring-\[\#7C9A76\]\/30,
+html.ferrari .ring-\[\#7C9A76\]\/40,
+html.ferrari .ring-\[\#7C9A76\]\/50 {
+  --tw-ring-color: rgba(220, 0, 0, 0.45) !important;
+}
+
+/* Hero banner di mode Ferrari */
+html.ferrari .hero-banner,
+html.ferrari div[class*="from-[#7C9A76]"] {
+  background: linear-gradient(135deg, rgba(220, 0, 0, 0.9) 0%, rgba(145, 0, 13, 0.92) 55%, rgba(65, 5, 12, 0.95) 100%) !important;
+  border-color: rgba(255, 77, 77, 0.35) !important;
+  box-shadow: 0 12px 28px -6px rgba(220, 0, 0, 0.35) !important;
 }
 
 /* Mencegah auto-zoom yang mengganggu di iOS Safari saat fokus ke input */

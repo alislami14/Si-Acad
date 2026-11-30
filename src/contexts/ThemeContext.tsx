@@ -13,17 +13,19 @@
 
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
-export type Theme = 'light' | 'dark' | 'flamingo';
+export type Theme = 'light' | 'dark' | 'flamingo' | 'ferrari';
 
 export interface ThemeOption {
   id: Theme;
   name: string;
   subtitle: string;
-  iconName: 'Sun' | 'Moon' | 'Flower2';
+  iconName: 'Sun' | 'Moon' | 'Flower2' | 'Ferrari';
   accentColor: string;
   bgPreview: string;
   badgeText: string;
 }
+
+const VALID_THEMES: Theme[] = ['light', 'dark', 'flamingo', 'ferrari'];
 
 export const THEME_OPTIONS: ThemeOption[] = [
   {
@@ -52,6 +54,15 @@ export const THEME_OPTIONS: ThemeOption[] = [
     accentColor: '#E05A7B',
     bgPreview: '#FFF5F7',
     badgeText: 'Floral',
+  },
+  {
+    id: 'ferrari',
+    name: 'Ferrari Rosso',
+    subtitle: 'Nuansa merah balap Ferrari dengan latar LaFerrari yang lembut di mata',
+    iconName: 'Ferrari',
+    accentColor: '#DC0000',
+    bgPreview: '#1B0B0D',
+    badgeText: 'Rosso',
   },
 ];
 
@@ -92,8 +103,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         if (
           Array.isArray(parsed) &&
           parsed.length === 2 &&
-          ['light', 'dark', 'flamingo'].includes(parsed[0]) &&
-          ['light', 'dark', 'flamingo'].includes(parsed[1]) &&
+          VALID_THEMES.includes(parsed[0] as Theme) &&
+          VALID_THEMES.includes(parsed[1] as Theme) &&
           parsed[0] !== parsed[1]
         ) {
           return [parsed[0] as Theme, parsed[1] as Theme];
@@ -110,7 +121,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setInternalTheme] = useState<Theme>(() => {
     try {
       const savedTheme = localStorage.getItem(ACTIVE_STORAGE_KEY) as Theme;
-      if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'flamingo') {
+      if (VALID_THEMES.includes(savedTheme)) {
         return savedTheme;
       }
     } catch {
@@ -119,14 +130,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return 'light';
   });
 
-  // Terapkan class ke <html class="light|dark|flamingo">
+  // Terapkan class ke <html class="light|dark|flamingo|ferrari">
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.remove('light', 'dark', 'flamingo');
+    root.classList.remove('light', 'dark', 'flamingo', 'ferrari');
     root.classList.add(theme);
 
-    // Di tailwind, dark mode varian memerlukan class 'dark'
-    if (theme === 'dark') {
+    // Di tailwind, dark mode varian memerlukan class 'dark' (termasuk Ferrari Rosso yang gelap)
+    if (theme === 'dark' || theme === 'ferrari') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');

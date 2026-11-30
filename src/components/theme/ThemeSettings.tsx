@@ -21,6 +21,14 @@ export const ThemeSettings = () => {
         return <Moon className={className} />;
       case 'Flower2':
         return <Flower2 className={className} />;
+      case 'Ferrari':
+        return (
+          <img
+            src="/themes/ferrari-icon.png"
+            alt="Ferrari Rosso"
+            className={`${className} object-contain`}
+          />
+        );
       case 'Sun':
       default:
         return <Sun className={className} />;
@@ -122,8 +130,8 @@ export const ThemeSettings = () => {
         </p>
       </Card>
 
-      {/* Grid 3 Pilihan Mode */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Grid 4 Pilihan Mode */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {THEME_OPTIONS.map((opt) => {
           const isSelectedInPair = themePair.includes(opt.id);
           const isCurrentlyActive = theme === opt.id;
@@ -141,8 +149,10 @@ export const ThemeSettings = () => {
                 {/* Header Card: Icon, Name & Badges */}
                 <div className="flex items-start justify-between">
                   <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs"
-                    style={{ backgroundColor: opt.accentColor }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs ${
+                      opt.id === 'ferrari' ? 'border border-[#DC0000]/40' : ''
+                    }`}
+                    style={{ backgroundColor: opt.id === 'ferrari' ? opt.bgPreview : opt.accentColor }}
                   >
                     {getThemeIcon(opt.iconName, 'w-5 h-5')}
                   </div>
