@@ -98,27 +98,46 @@ html.flamingo {
 html.flamingo body, :root.flamingo body {
   background-color: #FFF5F7 !important;
   color: #381E24 !important;
+  position: relative;
+}
+
+html.flamingo body::before {
+  content: "";
+  position: fixed;
+  inset: -24px;
+  z-index: -1;
+  background-image:
+    linear-gradient(180deg, rgba(255, 245, 247, 0.68) 0%, rgba(255, 240, 244, 0.58) 50%, rgba(255, 245, 247, 0.74) 100%),
+    url('/themes/flamingo-bg.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(5px) saturate(1.08);
+  transform: scale(1.04);
+  pointer-events: none;
 }
 
 /* Background & Surfaces */
 html.flamingo .bg-\[\#FAFAF7\] {
-  background-color: #FFF5F7 !important;
+  background-color: rgba(255, 245, 247, 0.32) !important;
 }
 
 html.flamingo .bg-\[\#FAFAF7\]\/90,
 html.flamingo .bg-\[\#FAFAF7\]\/95 {
-  background-color: rgba(255, 245, 247, 0.94) !important;
+  background-color: rgba(255, 245, 247, 0.88) !important;
 }
 
 html.flamingo header,
 html.flamingo aside,
 html.flamingo nav {
-  background-color: rgba(255, 245, 247, 0.94) !important;
+  background-color: rgba(255, 245, 247, 0.86) !important;
   border-color: rgba(245, 198, 210, 0.85) !important;
+  backdrop-filter: blur(14px);
 }
 
 html.flamingo .bg-white {
-  background-color: #FFFFFF !important;
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(10px);
 }
 
 /* Primary Accents (Sage Green -> Flamingo Pink #E05A7B) */
