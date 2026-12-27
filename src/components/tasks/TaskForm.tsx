@@ -9,6 +9,7 @@ import Button from '../ui/Button';
 import Toggle from '../ui/Toggle';
 import { format, addDays } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
+import { getCountdownTriggerHour } from '../../lib/reminderEvaluator';
 
 interface TaskFormProps {
   initialTask?: Task | null;
@@ -106,7 +107,9 @@ export const TaskForm = ({
     if (isNaN(deadlineDate.getTime())) return [];
 
     const days = reminderDays === 'global' ? 3 : parseInt(reminderDays, 10);
-    const timeStr = format(deadlineDate, 'HH:mm');
+    const { hour: trigHour, minute: trigMin } = getCountdownTriggerHour(deadlineDate.getHours());
+    const trigTimeStr = `${String(trigHour).padStart(2, '0')}:${String(trigMin).padStart(2, '0')}`;
+    const dueTimeStr = format(deadlineDate, 'HH:mm');
     const items: string[] = [];
 
     if (days > 0) {
@@ -114,21 +117,25 @@ export const TaskForm = ({
         for (let i = days; i >= 1; i--) {
           const triggerDay = addDays(deadlineDate, -i);
           items.push(
-            `H-${i}: ${format(triggerDay, 'd MMM', { locale: idLocale })} pukul ${timeStr} WIB`
+            `H-${i}: ${format(triggerDay, 'd MMM', { locale: idLocale })} mulai pukul ${trigTimeStr} (deadline ${dueTimeStr})`
           );
         }
       } else {
         const triggerDay = addDays(deadlineDate, -days);
         items.push(
-          `H-${days}: ${format(triggerDay, 'd MMM', { locale: idLocale })} pukul ${timeStr} WIB`
+          `H-${days}: ${format(triggerDay, 'd MMM', { locale: idLocale })} mulai pukul ${trigTimeStr} (deadline ${dueTimeStr})`
         );
       }
     }
 
+    items.push(
+      `Hari H: ${format(deadlineDate, 'd MMM', { locale: idLocale })} pagi / 6 jam sebelum tenggat (${dueTimeStr})`
+    );
+
     if (oneHourBefore) {
       const oneHourDate = new Date(deadlineDate.getTime() - 60 * 60 * 1000);
       items.push(
-        `Hari H (1 Jam Sebelum Tenggat): ${format(oneHourDate, 'd MMM', { locale: idLocale })} pukul ${format(oneHourDate, 'HH:mm')} WIB`
+        `Peringatan 1 Jam: ${format(oneHourDate, 'd MMM', { locale: idLocale })} pukul ${format(oneHourDate, 'HH:mm')}`
       );
     }
 
@@ -210,7 +217,7 @@ export const TaskForm = ({
           <div className="space-y-2.5 pt-1">
             <Toggle
               label="Peringatan Harian Hitung Mundur"
-              description="Kirim notifikasi setiap hari (H-3, H-2, H-1...) tepat pada jam pengumpulan tugas"
+              description="Kirim notifikasi setiap hari (H-3, H-2, H-1...) mulai pagi hari (08:00) agar tidak menunggu pukul 23:59"
               enabled={dailyCountdown}
               onChange={setDailyCountdown}
             />

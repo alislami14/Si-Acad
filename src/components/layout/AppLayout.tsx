@@ -10,6 +10,7 @@ import Button from '../ui/Button';
 import { useSemester } from '../../contexts/SemesterContext';
 import { useReminderScheduler } from '../../hooks/useReminderScheduler';
 import MobileReminderPrompt from '../notifications/MobileReminderPrompt';
+import ReminderToastBanner from '../notifications/ReminderToastBanner';
 
 export const AppLayout = () => {
   const { createSemester } = useSemester();
@@ -52,6 +53,9 @@ export const AppLayout = () => {
 
       {/* Mobile Bottom Navigation */}
       <BottomNav />
+
+      {/* Floating In-App Reminder Alerts */}
+      <ReminderToastBanner />
 
       {/* Modal Buat Semester Baru */}
       <Modal

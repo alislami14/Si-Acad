@@ -27,15 +27,13 @@ serve(async (req: Request) => {
     const vapidSubject = Deno.env.get("VAPID_SUBJECT") || "mailto:admin@si-acad.local";
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-    // Configure web-push
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
-    // 1. Claim up to 50 pending due jobs using atomic select + update
+    // 1. Ambil maksimal 50 job pending yang sudah jatuh tempo
     const now = new Date().toISOString();
     const { data: jobs, error: fetchErr } = await supabase
       .from("notification_jobs")
-      .select("*, user_id")
+      .select("*")
       .eq("status", "pending")
       .lte("scheduled_at", now)
       .order("scheduled_at", { ascending: true })
@@ -50,53 +48,58 @@ serve(async (req: Request) => {
     let sentCount = 0;
 
     for (const job of jobs) {
-      // Mark as processing
-      await supabase
-        .from("notification_jobs")
-        .update({ status: "processing" })
-        .eq("id", job.id);
-
-      // Get user subscriptions
+      // Ambil hanya subscription Web Push asli (abaikan placeholder local-browser-*)
       const { data: subs } = await supabase
         .from("push_subscriptions")
         .select("*")
         .eq("user_id", job.user_id);
 
+      const validSubs = (subs || []).filter(
+        (s) => s.endpoint && !String(s.endpoint).startsWith("local-browser-")
+      );
+
+      const isUrgent =
+        job.notification_type === "task_1hr" ||
+        job.notification_type === "task_deadline" ||
+        job.notification_type === "class_imminent";
+
       const payload = JSON.stringify({
+        user_id: job.user_id,
         title: job.title,
         body: job.body,
         notification_type: job.notification_type,
-        action_url: job.action_url,
+        action_url: job.action_url || "/tasks",
+        tag: job.idempotency_key || job.id,
+        requireInteraction: isUrgent,
         id: job.id,
       });
 
       let delivered = false;
+      let lastError: string | null = null;
 
-      if (subs && subs.length > 0) {
-        for (const sub of subs) {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: sub.endpoint,
-                keys: {
-                  p256dh: sub.p256dh,
-                  auth: sub.auth,
-                },
+      for (const sub of validSubs) {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: {
+                p256dh: sub.p256dh,
+                auth: sub.auth,
               },
-              payload
-            );
-            delivered = true;
-          } catch (pushErr: any) {
-            console.error(`Push failed for sub ${sub.id}:`, pushErr);
-            // If subscription is expired (410 or 404), clean up
-            if (pushErr.statusCode === 410 || pushErr.statusCode === 404) {
-              await supabase.from("push_subscriptions").delete().eq("id", sub.id);
-            }
+            },
+            payload
+          );
+          delivered = true;
+        } catch (pushErr: any) {
+          lastError = pushErr?.message || "Push delivery error";
+          console.error(`Push failed for sub ${sub.id}:`, pushErr);
+          if (pushErr.statusCode === 410 || pushErr.statusCode === 404) {
+            await supabase.from("push_subscriptions").delete().eq("id", sub.id);
           }
         }
       }
 
-      // Record in notification_logs
+      // Catat ke notification_logs sesuai skema asli
       await supabase.from("notification_logs").insert({
         job_id: job.id,
         user_id: job.user_id,
@@ -104,17 +107,20 @@ serve(async (req: Request) => {
         title: job.title,
         body: job.body,
         status: delivered ? "delivered" : "failed",
-        action_url: job.action_url,
+        error_message: delivered ? null : lastError || "No valid push subscription",
+        action_url: job.action_url || "/tasks",
+        sent_at: new Date().toISOString(),
       });
 
-      // Update job to sent
+      // Status valid menurut CHECK constraint: ('pending', 'sent', 'cancelled', 'failed')
       await supabase
         .from("notification_jobs")
         .update({
-          status: "sent",
+          status: delivered ? "sent" : "failed",
           sent_at: new Date().toISOString(),
         })
-        .eq("id", job.id);
+        .eq("id", job.id)
+        .eq("status", "pending");
 
       sentCount++;
     }
@@ -129,4 +135,3 @@ serve(async (req: Request) => {
     });
   }
 });
-

@@ -20,7 +20,7 @@ import Select from '../ui/Select';
 import Modal from '../ui/Modal';
 import { usePushSubscription } from '../../hooks/usePushSubscription';
 import { useAuth } from '../../contexts/AuthContext';
-import { triggerTestNotification } from '../../lib/reminderEngine';
+import { triggerTestNotification, checkAndTriggerReminders } from '../../lib/reminderEngine';
 
 interface NotificationSettingsProps {
   preferences: NotificationPreference | null;
@@ -45,6 +45,7 @@ export const NotificationSettings = ({
 
   const [saving, setSaving] = useState(false);
   const [testLoading, setTestLoading] = useState(false);
+  const [checkLoading, setCheckLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
 
@@ -93,6 +94,21 @@ export const NotificationSettings = ({
       }
     } finally {
       setTestLoading(false);
+    }
+  };
+
+  const handleCheckNow = async () => {
+    setCheckLoading(true);
+    try {
+      const count = await checkAndTriggerReminders({ userId: user?.id, isDemo });
+      setSuccessMessage(
+        count > 0
+          ? `${count} pengingat jatuh tempo berhasil dipicu dan dicatat!`
+          : 'Pemeriksaan selesai. Belum ada pengingat baru yang perlu dipicu saat ini.'
+      );
+      setTimeout(() => setSuccessMessage(null), 4500);
+    } finally {
+      setCheckLoading(false);
     }
   };
 
@@ -159,6 +175,16 @@ export const NotificationSettings = ({
                   className="text-xs"
                 >
                   Tes Notifikasi
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCheckNow}
+                  loading={checkLoading}
+                  icon={<RotateCcw className="w-3.5 h-3.5 text-[#7C9A76]" />}
+                  className="text-xs"
+                >
+                  Periksa Pengingat
                 </Button>
                 <Button
                   variant="outline"
@@ -391,9 +417,9 @@ export const NotificationSettings = ({
           value={preferences?.timezone || 'Asia/Jakarta'}
           onChange={(e) => handleToggle('timezone', e.target.value)}
           options={[
-            { value: 'Asia/Jakarta', label: 'WIB — Asia/Jakarta (Indonesia Bagian Barat)' },
-            { value: 'Asia/Makassar', label: 'WITA — Asia/Makassar (Indonesia Bagian Tengah)' },
-            { value: 'Asia/Jayapura', label: 'WIT — Asia/Jayapura (Indonesia Bagian Timur)' },
+            { value: 'Asia/Jakarta', label: 'WIB - Asia/Jakarta (Indonesia Bagian Barat)' },
+            { value: 'Asia/Makassar', label: 'WITA - Asia/Makassar (Indonesia Bagian Tengah)' },
+            { value: 'Asia/Jayapura', label: 'WIT - Asia/Jayapura (Indonesia Bagian Timur)' },
           ]}
         />
       </Card>

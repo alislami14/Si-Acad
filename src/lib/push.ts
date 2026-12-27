@@ -31,11 +31,13 @@ export function getDeviceName(): string {
   return 'Web Browser';
 }
 
-// Bunyi Chime Notifikasi Harmonis menggunakan Web Audio API (100% Offline & Tanpa File Eksternal)
+// Bunyi Chime Notifikasi Harmonis menggunakan Web Audio API (100% Offline)
 export function playNotificationSound(): void {
   try {
     if (typeof window === 'undefined') return;
-    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
 
     const ctx = new AudioContextClass();
@@ -52,7 +54,7 @@ export function playNotificationSound(): void {
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(1046.5, now + 0.1); // C6
 
-    gainNode.gain.setValueAtTime(0.25, now);
+    gainNode.gain.setValueAtTime(0.22, now);
     gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
 
     osc1.connect(gainNode);
@@ -63,6 +65,10 @@ export function playNotificationSound(): void {
     osc1.stop(now + 0.2);
     osc2.start(now + 0.1);
     osc2.stop(now + 0.55);
+
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 750);
   } catch (e) {
     console.warn('Audio chime notice:', e);
   }
@@ -71,7 +77,6 @@ export function playNotificationSound(): void {
 // Register Service Worker
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
-    console.warn('Service Worker tidak didukung di browser ini.');
     return null;
   }
 
@@ -86,6 +91,36 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
+/**
+ * Ambil registrasi Service Worker yang siap pakai dengan batas timeout
+ * agar proses penjadwalan notifikasi tidak pernah menggantung selamanya.
+ */
+export async function getReadyServiceWorker(
+  timeoutMs = 2500
+): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+
+  try {
+    let reg = await navigator.serviceWorker.getRegistration('/');
+    if (!reg) {
+      reg = (await registerServiceWorker()) || undefined;
+    }
+    if (reg && reg.active) {
+      return reg;
+    }
+
+    const readyPromise = navigator.serviceWorker.ready;
+    const timeoutPromise = new Promise<null>((resolve) =>
+      setTimeout(() => resolve(null), timeoutMs)
+    );
+    return (await Promise.race([readyPromise, timeoutPromise])) || reg || null;
+  } catch {
+    return null;
+  }
+}
+
 export interface SystemNotificationOptions extends NotificationOptions {
   actionUrl?: string;
   playSound?: boolean;
@@ -96,8 +131,8 @@ export interface SystemNotificationOptions extends NotificationOptions {
 
 /**
  * Universal Mobile & Desktop System Notification Sender
- * Uses ServiceWorkerRegistration.showNotification() (100% required for Mobile Chrome/Android & iOS PWA)
- * Falls back to window.Notification on desktop
+ * Memakai ServiceWorkerRegistration.showNotification() untuk Android/iOS PWA
+ * dengan fallback aman ke window.Notification dan timeout anti-hang.
  */
 export async function sendSystemNotification(
   title: string,
@@ -106,39 +141,47 @@ export async function sendSystemNotification(
   if (typeof window === 'undefined') return false;
   if (!('Notification' in window)) return false;
 
-  // Cek izin notifikasi
   if (Notification.permission !== 'granted') {
     return false;
   }
 
-  // Bunyikan audio chime
   if (options?.playSound !== false) {
     playNotificationSound();
   }
 
+  // Pisahkan opsi non-standar dari objek NotificationOptions agar browser strict tidak menolak
+  const {
+    actionUrl = '/',
+    playSound: _playSound,
+    vibrate = [200, 100, 200, 100, 200],
+    badge,
+    renotify = true,
+    data,
+    ...nativeRest
+  } = options || {};
+  void _playSound;
+
   const defaultIcon = '/icons/icon-192.png';
-  const notificationOptions: NotificationOptions & Record<string, unknown> = {
-    body: options?.body || 'Pengingat dari SI-Acad.',
-    icon: defaultIcon,
-    badge: defaultIcon,
-    vibrate: options?.vibrate || [200, 100, 200, 100, 200],
-    renotify: true,
-    tag: options?.tag || `siacad-notif-${Date.now()}`,
+  const cleanOptions: NotificationOptions & Record<string, unknown> = {
+    body: nativeRest.body || 'Pengingat dari SI-Acad.',
+    icon: nativeRest.icon || defaultIcon,
+    badge: badge || defaultIcon,
+    vibrate,
+    renotify,
+    tag: nativeRest.tag || `siacad-notif-${Date.now()}`,
     data: {
-      url: options?.actionUrl || '/',
-      ...(options?.data || {}),
+      url: actionUrl,
+      ...(data && typeof data === 'object' ? (data as Record<string, unknown>) : {}),
     },
-    ...options,
+    ...nativeRest,
   };
 
-  // 1. Jalur Utama: Service Worker (Wajib untuk Android & iOS PWA agar notifikasi muncul di bilah status HP)
-  if ('serviceWorker' in navigator) {
+  // 1. Jalur Utama: Service Worker (Android Chrome & iOS PWA)
+  const reg = await getReadyServiceWorker(2500);
+  if (reg && typeof reg.showNotification === 'function') {
     try {
-      const reg = await navigator.serviceWorker.ready;
-      if (reg && reg.showNotification) {
-        await reg.showNotification(title, notificationOptions as NotificationOptions);
-        return true;
-      }
+      await reg.showNotification(title, cleanOptions as NotificationOptions);
+      return true;
     } catch (swErr) {
       console.warn('SW showNotification gagal, mencoba postMessage:', swErr);
       try {
@@ -146,7 +189,7 @@ export async function sendSystemNotification(
           navigator.serviceWorker.controller.postMessage({
             type: 'SHOW_NOTIFICATION',
             title,
-            options: notificationOptions,
+            options: cleanOptions,
           });
           return true;
         }
@@ -158,7 +201,7 @@ export async function sendSystemNotification(
 
   // 2. Jalur Alternatif: Desktop Window Notification
   try {
-    new Notification(title, notificationOptions);
+    new Notification(title, cleanOptions);
     return true;
   } catch (winErr) {
     console.warn('Window Notification fallback failed:', winErr);
@@ -166,7 +209,7 @@ export async function sendSystemNotification(
   }
 }
 
-// Subscribe to Web Push
+// Subscribe to Web Push (membutuhkan VAPID public key valid)
 export async function subscribeToWebPush(
   userId: string,
   vapidPublicKey: string
@@ -176,26 +219,26 @@ export async function subscribeToWebPush(
   }
 
   try {
-    const registration = await registerServiceWorker();
-    if (!registration) {
-      return { success: false, error: 'Gagal mengaktifkan Service Worker.' };
+    const reg = await getReadyServiceWorker(4000);
+    if (!reg) {
+      return { success: false, error: 'Service Worker belum siap.' };
     }
-
-    await navigator.serviceWorker.ready;
 
     const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
 
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: applicationServerKey as BufferSource,
-    });
+    let subscription = await reg.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationServerKey as BufferSource,
+      });
+    }
 
     const subscriptionJson = subscription.toJSON();
     const endpoint = subscription.endpoint;
     const p256dh = subscriptionJson.keys?.p256dh || '';
     const auth = subscriptionJson.keys?.auth || '';
 
-    // Save to Supabase push_subscriptions table
     const { error: dbError } = await supabase.from('push_subscriptions').upsert(
       {
         user_id: userId,
@@ -210,6 +253,7 @@ export async function subscribeToWebPush(
 
     if (dbError) {
       console.error('Gagal menyimpan subscription ke database:', dbError);
+      return { success: false, subscription, error: dbError.message };
     }
 
     return { success: true, subscription };
@@ -224,8 +268,9 @@ export async function unsubscribeFromWebPush(userId: string): Promise<boolean> {
   try {
     if (!('serviceWorker' in navigator)) return false;
 
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
+    const reg = await getReadyServiceWorker(2500);
+    if (!reg || !reg.pushManager) return false;
+    const subscription = await reg.pushManager.getSubscription();
 
     if (subscription) {
       const endpoint = subscription.endpoint;

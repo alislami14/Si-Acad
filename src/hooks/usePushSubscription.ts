@@ -1,9 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
-import { PushSubscription as DBSubscription } from '../types/database';
-import { getDeviceName, sendSystemNotification } from '../lib/push';
+import type { PushSubscription as DBSubscription } from '../types/database';
+import {
+  getDeviceName,
+  sendSystemNotification,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from '../lib/push';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { LocalStore } from '../lib/storage';
+
+const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
 
 export const usePushSubscription = () => {
   const { user, isDemo } = useAuth();
@@ -20,21 +27,12 @@ export const usePushSubscription = () => {
     const deviceName = getDeviceName();
     LocalStore.addDevice(deviceName, targetUid);
 
-    if (!isDemo && user && isSupabaseConfigured) {
+    // Hanya kirim subscription asli ke Supabase bila VAPID public key tersedia
+    if (!isDemo && user && isSupabaseConfigured && VAPID_PUBLIC_KEY) {
       try {
-        await supabase.from('push_subscriptions').upsert(
-          {
-            user_id: user.id,
-            device_name: deviceName,
-            endpoint: `local-browser-${user.id.slice(0, 8)}-${navigator.userAgent.slice(0, 24)}`,
-            p256dh: 'local-sw-p256dh',
-            auth: 'local-sw-auth',
-            last_used_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id, endpoint' }
-        );
-      } catch {
-        // Fallback already saved in LocalStore
+        await subscribeToWebPush(user.id, VAPID_PUBLIC_KEY);
+      } catch (e) {
+        console.warn('Web Push subscription notice:', e);
       }
     }
   }, [targetUid, isDemo, user]);
@@ -60,8 +58,8 @@ export const usePushSubscription = () => {
         .order('created_at', { ascending: false });
 
       if (!error && data && data.length > 0) {
-        // Merge remote + local unique by device_name
-        const merged = [...data];
+        const validRemote = data.filter((d) => !String(d.endpoint || '').startsWith('local-browser-'));
+        const merged = [...validRemote];
         for (const ld of localDevices) {
           if (!merged.some((rd) => rd.device_name === ld.device_name)) {
             merged.push(ld);
@@ -85,7 +83,6 @@ export const usePushSubscription = () => {
       setPermission(perm);
       setIsSubscribed(perm === 'granted');
 
-      // Jika izin sudah diberikan oleh browser (HP/Komputer), pastikan perangkat ini langsung terdaftar
       if (perm === 'granted' && targetUid) {
         registerCurrentDeviceLocallyAndRemote().then(() => {
           fetchDevices();
@@ -98,7 +95,6 @@ export const usePushSubscription = () => {
     fetchDevices();
   }, [fetchDevices]);
 
-  // Request permission & subscribe
   const requestPermissionAndSubscribe = async (): Promise<{ success: boolean; error?: string }> => {
     if (!isSupported) {
       return { success: false, error: 'Browser Anda tidak mendukung Web Notification API.' };
@@ -121,9 +117,13 @@ export const usePushSubscription = () => {
             await supabase.from('notification_logs').insert([
               {
                 user_id: user.id,
+                notification_type: 'system',
                 title: 'Notifikasi Perangkat Diaktifkan',
-                body: `Perangkat "${deviceName}" berhasil didaftarkan untuk menerima pengingat akademik.`,
-                type: 'device_registered',
+                body: `Perangkat "${deviceName}" siap menerima pengingat jadwal kuliah dan deadline tugas.`,
+                status: 'delivered',
+                action_url: '/notifications',
+                sent_at: new Date().toISOString(),
+                read_at: null,
               },
             ]);
           } catch {
@@ -131,9 +131,12 @@ export const usePushSubscription = () => {
           }
         }
 
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('siacad:notifications-updated'));
+        }
+
         await fetchDevices();
 
-        // Test in-app and browser notification (Mobile & Desktop safe)
         try {
           await sendSystemNotification('SI-Acad Notifikasi Aktif!', {
             body: `Perangkat "${deviceName}" sekarang siap menerima pengingat jadwal kuliah dan deadline tugas.`,
@@ -145,15 +148,15 @@ export const usePushSubscription = () => {
         }
 
         return { success: true };
-      } else {
-        return {
-          success: false,
-          error:
-            result === 'denied'
-              ? 'Izin notifikasi ditolak oleh browser. Silakan izinkan di setelan situs browser Anda.'
-              : 'Izin notifikasi tidak diberikan.',
-        };
       }
+
+      return {
+        success: false,
+        error:
+          result === 'denied'
+            ? 'Izin notifikasi ditolak oleh browser. Silakan izinkan di setelan situs browser Anda.'
+            : 'Izin notifikasi tidak diberikan.',
+      };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal meminta izin notifikasi.';
       return { success: false, error: msg };
@@ -165,7 +168,11 @@ export const usePushSubscription = () => {
   const unsubscribeCurrentDevice = async () => {
     setLoading(true);
     try {
+      if (!isDemo && user && isSupabaseConfigured) {
+        await unsubscribeFromWebPush(user.id);
+      }
       setIsSubscribed(false);
+      await fetchDevices();
     } finally {
       setLoading(false);
     }
@@ -191,6 +198,7 @@ export const usePushSubscription = () => {
     isSubscribed,
     devices,
     loading,
+    hasVapidKey: Boolean(VAPID_PUBLIC_KEY),
     requestPermissionAndSubscribe,
     unsubscribeCurrentDevice,
     removeDevice,

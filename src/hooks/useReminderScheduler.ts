@@ -1,30 +1,35 @@
 /**
  * SI-Acad useReminderScheduler Hook
- * Memastikan pemeriksaan pengingat berjalan berkala di latar depan, saat resume,
- * serta mendaftarkan Periodic Sync / Background Sync di Service Worker PWA.
+ * Memastikan pemeriksaan pengingat berjalan berkala di latar depan, saat resume/online,
+ * saat preferensi berubah, serta menerima broadcast dari Service Worker PWA.
  */
 
 import { useEffect, useRef } from 'react';
-import { checkAndTriggerReminders } from '../lib/reminderEngine';
+import { checkAndTriggerReminders, recordNotificationLog } from '../lib/reminderEngine';
+import { markNotifiedKeyForChannel } from '../lib/reminderDb';
+import { getReadyServiceWorker } from '../lib/push';
 import { useAuth } from '../contexts/AuthContext';
 
 async function registerBackgroundReminderSync() {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  const reg = await getReadyServiceWorker(2500);
+  if (!reg) return;
+
   try {
-    const reg = await navigator.serviceWorker.ready;
-    // 1. Periodic Background Sync (jika didukung browser Android Chrome PWA)
-    const periodicSync = (reg as unknown as { periodicSync?: { register: (tag: string, opts: { minInterval: number }) => Promise<void> } }).periodicSync;
+    const periodicSync = (
+      reg as unknown as {
+        periodicSync?: { register: (tag: string, opts: { minInterval: number }) => Promise<void> };
+      }
+    ).periodicSync;
     if (periodicSync) {
       try {
         await periodicSync.register('siacad-reminder-sync', {
-          minInterval: 15 * 60 * 1000, // 15 menit
+          minInterval: 15 * 60 * 1000,
         });
       } catch {
-        // Permission periodic-background-sync mungkin belum diberikan oleh OS
+        // Permission mungkin belum diberikan OS
       }
     }
 
-    // 2. Background Sync fallback
     const syncMgr = (reg as unknown as { sync?: { register: (tag: string) => Promise<void> } }).sync;
     if (syncMgr) {
       try {
@@ -41,13 +46,17 @@ async function registerBackgroundReminderSync() {
 export function useReminderScheduler() {
   const { user, isDemo } = useAuth();
   const isRunningRef = useRef(false);
+  const lastRunStartedRef = useRef(0);
 
   useEffect(() => {
     if (!user && !isDemo) return;
+    const effectiveUserId = isDemo ? 'usr-demo-faisal' : (user?.id as string);
 
     const runCheck = async () => {
-      if (isRunningRef.current) return;
+      // Safety unlock jika run sebelumnya menggantung > 15 detik
+      if (isRunningRef.current && Date.now() - lastRunStartedRef.current < 15000) return;
       isRunningRef.current = true;
+      lastRunStartedRef.current = Date.now();
       try {
         await checkAndTriggerReminders({
           userId: user?.id,
@@ -60,18 +69,15 @@ export function useReminderScheduler() {
       }
     };
 
-    // 1. Jalankan langsung setelah mount & daftarkan background sync
     const initialTimer = setTimeout(() => {
       runCheck();
       registerBackgroundReminderSync();
-    }, 2000);
+    }, 1500);
 
-    // 2. Jalankan berkala setiap 30 detik di foreground agar jam pengumpulan & 1 jam sebelum tenggat akurat
     const intervalTimer = setInterval(() => {
       runCheck();
     }, 30000);
 
-    // 3. Jalankan saat pengguna membuka kembali tab / aplikasi PWA dari latar belakang
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         runCheck();
@@ -80,18 +86,51 @@ export function useReminderScheduler() {
       }
     };
 
-    const handleFocus = () => {
-      runCheck();
+    const handleFocus = () => runCheck();
+    const handleOnline = () => runCheck();
+    const handlePrefsUpdated = () => runCheck();
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (!event.data || event.data.type !== 'SW_NOTIFICATION_SHOWN') return;
+      const { key, title, body, url, notification_type } = event.data;
+      if (key) {
+        markNotifiedKeyForChannel(key, effectiveUserId, 'os');
+      }
+      if (title) {
+        recordNotificationLog(
+          effectiveUserId,
+          isDemo,
+          {
+            id: key || `sw-${Date.now()}`,
+            title,
+            body: body || '',
+            type: notification_type || 'task_reminder',
+            actionUrl: url || '/tasks',
+            tag: key || 'siacad-sw',
+          },
+          'delivered'
+        ).catch(() => {});
+      }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('siacad:prefs-updated', handlePrefsUpdated);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
 
     return () => {
       clearTimeout(initialTimer);
       clearInterval(intervalTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('siacad:prefs-updated', handlePrefsUpdated);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
     };
   }, [user, isDemo]);
 }

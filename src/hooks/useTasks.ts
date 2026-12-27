@@ -7,6 +7,7 @@ import {
   enrichTaskWithReminderConfig,
   saveTaskReminderConfig,
   deleteTaskReminderConfig,
+  clearTaskNotifiedKeys,
 } from '../lib/reminderDb';
 import { checkAndTriggerReminders } from '../lib/reminderEngine';
 
@@ -205,6 +206,15 @@ export const useTasks = () => {
       });
     }
 
+    const effectiveUid = isDemo ? 'usr-demo-faisal' : user?.id;
+    if (
+      updates.deadline !== undefined ||
+      updates.status !== undefined ||
+      hasCustomReminder
+    ) {
+      await clearTaskNotifiedKeys(id, effectiveUid);
+    }
+
     if (isDemo) {
       const updated = LocalStore.saveTask({ ...dbUpdates, id }, 'usr-demo-faisal');
       await fetchTasks();
@@ -239,10 +249,13 @@ export const useTasks = () => {
 
   // Hapus tugas
   const deleteTask = async (id: string) => {
+    const effectiveUid = isDemo ? 'usr-demo-faisal' : user?.id;
     deleteTaskReminderConfig(id);
+    await clearTaskNotifiedKeys(id, effectiveUid);
     if (isDemo) {
       LocalStore.deleteTask(id, 'usr-demo-faisal');
       await fetchTasks();
+      checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
       return { error: null };
     }
 
@@ -259,6 +272,7 @@ export const useTasks = () => {
 
       if (!error) {
         await fetchTasks();
+        checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
         return { error: null };
       }
       return { error };
@@ -272,6 +286,7 @@ export const useTasks = () => {
     if (isDemo) {
       LocalStore.toggleTask(task.id, 'usr-demo-faisal');
       await fetchTasks();
+      checkAndTriggerReminders({ userId: user?.id, isDemo }).catch(() => {});
       return { data: null, error: null };
     }
     const nextStatus = task.status === 'done' ? 'todo' : 'done';
