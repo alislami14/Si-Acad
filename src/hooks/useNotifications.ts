@@ -45,6 +45,52 @@ function mergeLogs(remote: NotificationLog[], local: NotificationLog[]): Notific
   });
 }
 
+let realtimeChannelSeq = 0;
+const activeRealtimeChannels = new Map<
+  string,
+  { count: number; channel: ReturnType<typeof supabase.channel> }
+>();
+
+function acquireNotifLogsRealtime(userId: string) {
+  const existing = activeRealtimeChannels.get(userId);
+  if (existing) {
+    existing.count += 1;
+    return;
+  }
+  try {
+    const channelName = `notif-logs-${userId}-${++realtimeChannelSeq}`;
+    const channel = supabase
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notification_logs', filter: `user_id=eq.${userId}` },
+        () => {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('siacad:notifications-updated'));
+          }
+        }
+      )
+      .subscribe();
+    activeRealtimeChannels.set(userId, { count: 1, channel });
+  } catch (err) {
+    console.warn('Gagal berlangganan realtime notifikasi:', err);
+  }
+}
+
+function releaseNotifLogsRealtime(userId: string) {
+  const existing = activeRealtimeChannels.get(userId);
+  if (!existing) return;
+  existing.count -= 1;
+  if (existing.count <= 0) {
+    activeRealtimeChannels.delete(userId);
+    try {
+      supabase.removeChannel(existing.channel);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
+
 export const useNotifications = () => {
   const { user, isDemo } = useAuth();
   const [preferences, setPreferences] = useState<NotificationPreference | null>(null);
@@ -154,24 +200,15 @@ export const useNotifications = () => {
     };
     window.addEventListener('siacad:notifications-updated', handleUpdated);
 
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (user && isSupabaseConfigured && !isDemo) {
-      channel = supabase
-        .channel(`notif-logs-${user.id}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'notification_logs', filter: `user_id=eq.${user.id}` },
-          () => {
-            fetchLogs();
-          }
-        )
-        .subscribe();
+    const realtimeUserId = user && isSupabaseConfigured && !isDemo ? user.id : null;
+    if (realtimeUserId) {
+      acquireNotifLogsRealtime(realtimeUserId);
     }
 
     return () => {
       window.removeEventListener('siacad:notifications-updated', handleUpdated);
-      if (channel) {
-        supabase.removeChannel(channel);
+      if (realtimeUserId) {
+        releaseNotifLogsRealtime(realtimeUserId);
       }
     };
   }, [fetchPreferences, fetchLogs, user, isDemo]);
